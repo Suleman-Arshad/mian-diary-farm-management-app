@@ -160,6 +160,7 @@ export interface DailySale {
   entry_date: string; // YYYY-MM-DD
   qty_kg: number;
   is_nagha: boolean;
+  rate_per_kg?: number | null;
   custom_rate?: number | null;
   total_amount: number;
   created_at: string;

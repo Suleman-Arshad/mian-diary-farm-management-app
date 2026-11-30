@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "test": "node --test tests/farmMetrics.test.cjs"
+    "test": "node --test tests/farmMetrics.test.cjs tests/dailySaleRate.test.cjs tests/monthlyBillMath.test.cjs"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.10.0",

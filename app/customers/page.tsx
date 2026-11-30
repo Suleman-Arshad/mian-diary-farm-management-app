@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 import { Customer } from "@/types/database";
 import { DataStore } from "@/lib/store";
-import { formatCurrency } from "@/lib/utils";
+import { formatCurrency, getTodayDateString } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -30,7 +30,10 @@ import {
   TableHead,
   TableCell,
 } from "@/components/ui/table";
-import { CustomerFormDialog } from "@/components/customers/CustomerFormDialog";
+import {
+  CustomerFormDialog,
+  type CustomerRateUpdateMode,
+} from "@/components/customers/CustomerFormDialog";
 import { PaymentDialog } from "@/components/customers/PaymentDialog";
 import { CustomerFormValues, PaymentFormValues } from "@/lib/validations";
 
@@ -85,8 +88,15 @@ export default function CustomersPage() {
   }, [loadData]);
 
   // Handle Add/Edit Customer Save
-  const handleSaveCustomer = async (values: CustomerFormValues) => {
+  const handleSaveCustomer = async (
+    values: CustomerFormValues,
+    rateUpdateMode?: CustomerRateUpdateMode
+  ) => {
     try {
+      const rateChanged =
+        Boolean(customerToEdit) &&
+        Number(customerToEdit?.fixed_rate_per_kg) !==
+          Number(values.fixed_rate_per_kg);
       await DataStore.saveCustomer({
         ...(customerToEdit ? { id: customerToEdit.id } : {}),
         name: values.name,
@@ -96,8 +106,31 @@ export default function CustomersPage() {
         previous_balance: parseFloat(String(values.previous_balance)) || 0,
         is_active: values.is_active,
       });
+      let updatedDeliveryCount = 0;
+      if (customerToEdit && rateChanged) {
+        if (!rateUpdateMode) {
+          throw new Error("Choose how to apply the updated rate before saving.");
+        }
+        const today = getTodayDateString();
+        const effectiveFromDate =
+          rateUpdateMode === "entire-month"
+            ? `${today.slice(0, 7)}-01`
+            : today;
+        updatedDeliveryCount = await DataStore.applyCustomerRateFromDate(
+          customerToEdit.id,
+          Number(values.fixed_rate_per_kg),
+          effectiveFromDate,
+          rateUpdateMode === "entire-month" ? today : undefined
+        );
+      }
       await loadData();
-      showToast(customerToEdit ? "Customer details updated successfully!" : "New customer registered successfully!");
+      showToast(
+        customerToEdit
+          ? rateChanged
+            ? `Customer rate updated; ${updatedDeliveryCount} delivery entr${updatedDeliveryCount === 1 ? "y was" : "ies were"} recalculated ${rateUpdateMode === "entire-month" ? `for ${new Date().toLocaleDateString("en-PK", { month: "long", year: "numeric" })}` : "from today onward"}.`
+            : "Customer details updated successfully!"
+          : "New customer registered successfully!"
+      );
     } catch (error: any) {
       if (error) console.error("Supabase Error:", error);
       const msg = error?.message || "Failed to save customer to database.";

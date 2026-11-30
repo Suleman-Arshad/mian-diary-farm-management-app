@@ -124,7 +124,7 @@ export default function PaymentReceiptsPage() {
         </div>
         <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 shadow-sm">
           <p className="text-xs font-semibold uppercase tracking-wide text-rose-700">
-            Total remaining
+            Current month remaining
           </p>
           <p className="mt-1 text-2xl font-bold text-rose-700">
             {formatCurrency(totalOutstanding)}
@@ -157,10 +157,10 @@ export default function PaymentReceiptsPage() {
               <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
                 <tr>
                   <th className="px-4 py-3">Customer</th>
-                  <th className="px-4 py-3 text-right">Brought forward</th>
+                  <th className="px-4 py-3 text-right">Previous arrears</th>
                   <th className="px-4 py-3 text-right">Month charges</th>
                   <th className="px-4 py-3 text-right">Payments</th>
-                  <th className="px-4 py-3 text-right">Remaining</th>
+                  <th className="px-4 py-3 text-right">Month remaining</th>
                   <th className="px-4 py-3">Payment history</th>
                   <th className="px-4 py-3 text-right">Actions</th>
                 </tr>

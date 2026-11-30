@@ -19,6 +19,8 @@ import {
 } from "./mockData";
 import { supabase, isSupabaseConfigured } from "./supabaseClient";
 import { format, parseISO, startOfMonth } from "date-fns";
+import { getDailySaleRate } from "./dailySaleRate";
+import { calculateMonthlyBillBalances } from "./monthlyBillMath";
 
 const STORAGE_KEYS = {
   CUSTOMERS: "milk_dairy_customers",
@@ -74,8 +76,7 @@ function buildMonthlyBillSummary(
     (sum, payment) => sum + Number(payment.amount_paid),
     0
   );
-  const currentMonthBalance = totalMilkCost - totalPayments;
-  const netPayableAmount = previousBalance + currentMonthBalance;
+  const balances = calculateMonthlyBillBalances(totalMilkCost, totalPayments);
 
   return {
     customer,
@@ -87,9 +88,7 @@ function buildMonthlyBillSummary(
     totalMilkCost,
     payments: monthlyPayments,
     totalPayments,
-    currentMonthBalance,
-    netPayableAmount,
-    outstandingBalance: Math.max(0, netPayableAmount),
+    ...balances,
   };
 }
 
@@ -453,6 +452,7 @@ export const DataStore = {
       entry_date: string;
       qty_kg: number | string;
       is_nagha: boolean;
+      rate_per_kg: number | string;
       custom_rate?: number | string | null;
       total_amount: number | string;
     }>
@@ -465,17 +465,25 @@ export const DataStore = {
       }
 
       const qty_kg = entry.is_nagha ? 0 : parseFloat(String(entry.qty_kg)) || 0;
+      const parsedRate = parseFloat(String(entry.rate_per_kg));
+      const rate_per_kg = Math.round(parsedRate * 100) / 100;
+      if (!Number.isFinite(rate_per_kg) || rate_per_kg < 0) {
+        throw new Error("Rate per KG must be a valid non-negative number.");
+      }
       const custom_rate =
         entry.custom_rate !== undefined && entry.custom_rate !== null && entry.custom_rate !== ""
           ? parseFloat(String(entry.custom_rate))
           : null;
-      const total_amount = parseFloat(String(entry.total_amount)) || 0;
+      const total_amount = Boolean(entry.is_nagha)
+        ? 0
+        : Math.round(qty_kg * rate_per_kg * 100) / 100;
 
       return {
         customer_id,
         entry_date: String(entry.entry_date),
         qty_kg,
         is_nagha: Boolean(entry.is_nagha),
+        rate_per_kg,
         custom_rate,
         total_amount,
       };
@@ -517,6 +525,79 @@ export const DataStore = {
     }
     setLocal(STORAGE_KEYS.DAILY_SALES, allSales);
     return true;
+  },
+
+  async applyCustomerRateFromDate(
+    customerId: string,
+    ratePerKg: number,
+    effectiveFromDate: string,
+    throughDate?: string
+  ): Promise<number> {
+    if (!Number.isFinite(ratePerKg) || ratePerKg < 0) {
+      throw new Error("Rate per KG must be a valid non-negative number.");
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(effectiveFromDate)) {
+      throw new Error("Effective date must use the YYYY-MM-DD format.");
+    }
+    if (
+      throughDate &&
+      (!/^\d{4}-\d{2}-\d{2}$/.test(throughDate) ||
+        throughDate < effectiveFromDate)
+    ) {
+      throw new Error("Rate update end date must be on or after its start date.");
+    }
+
+    let deliveries: DailySale[];
+    if (isSupabaseConfigured) {
+      deliveries = [];
+      let offset = 0;
+      while (true) {
+        let query = supabase
+          .from("daily_sales")
+          .select("*")
+          .eq("customer_id", customerId)
+          .gte("entry_date", effectiveFromDate);
+        if (throughDate) query = query.lte("entry_date", throughDate);
+        const { data, error } = await query
+          .order("entry_date", { ascending: true })
+          .range(offset, offset + SUPABASE_PAGE_SIZE - 1);
+        if (error) {
+          console.error("Supabase Error (load deliveries for rate update):", error);
+          throw new Error(formatSupabaseError(error));
+        }
+        if (!data?.length) break;
+        deliveries.push(...(data as DailySale[]));
+        offset += data.length;
+      }
+    } else {
+      deliveries = getLocal<DailySale[]>(
+        STORAGE_KEYS.DAILY_SALES,
+        initialDailySales
+      ).filter(
+        (sale) =>
+          sale.customer_id === customerId &&
+          sale.entry_date >= effectiveFromDate &&
+          (!throughDate || sale.entry_date <= throughDate)
+      );
+    }
+
+    if (!deliveries.length) return 0;
+
+    await this.saveBatchDailySales(
+      deliveries.map((sale) => {
+        const quantity = sale.is_nagha ? 0 : Number(sale.qty_kg);
+        return {
+          customer_id: sale.customer_id,
+          entry_date: sale.entry_date,
+          qty_kg: quantity,
+          is_nagha: sale.is_nagha,
+          rate_per_kg: ratePerKg,
+          custom_rate: null,
+          total_amount: Math.round(quantity * ratePerKg * 100) / 100,
+        };
+      })
+    );
+    return deliveries.length;
   },
 
   // -------------------------------------------------------------
@@ -1075,30 +1156,30 @@ export const DataStore = {
       if (item.type === 'DELIVERY') {
         const sale = item.data;
         if (sale.is_nagha) {
+          const deliveryRate = getDailySaleRate(sale, customer.fixed_rate_per_kg);
           transactions.push({
             id: sale.id,
             date: sale.entry_date,
             type: 'DELIVERY',
             description: 'Delivery: Nagha (Customer Absent)',
             qty_kg: 0,
-            rate: sale.custom_rate || customer.fixed_rate_per_kg,
+            rate: deliveryRate,
             debit: 0,
             credit: 0,
             running_balance: running,
           });
         } else {
           const debit = sale.total_amount;
+          const deliveryRate = getDailySaleRate(sale, customer.fixed_rate_per_kg);
           running += debit;
           totalDeliveriesCost += debit;
           transactions.push({
             id: sale.id,
             date: sale.entry_date,
             type: 'DELIVERY',
-            description: `Milk Delivery: ${sale.qty_kg} KG @ Rs. ${
-              sale.custom_rate || customer.fixed_rate_per_kg
-            }/KG`,
+            description: `Milk Delivery: ${sale.qty_kg} KG @ Rs. ${deliveryRate}/KG`,
             qty_kg: sale.qty_kg,
-            rate: sale.custom_rate || customer.fixed_rate_per_kg,
+            rate: deliveryRate,
             debit: debit,
             credit: 0,
             running_balance: running,

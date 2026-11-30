@@ -20,6 +20,7 @@ import {
 import { FileText, Download, Loader2, Printer } from "lucide-react";
 import { InvoicePDFDocument } from "./InvoicePDFDocument";
 import { printPdfDocument } from "@/lib/printPdf";
+import { getDailySaleRate } from "@/lib/dailySaleRate";
 
 interface InvoiceModalProps {
   open: boolean;
@@ -102,24 +103,36 @@ export function InvoiceModal({ open, onOpenChange, bill }: InvoiceModalProps) {
             </div>
           </div>
 
-          {/* Breakdown calculation */}
-          <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-2 text-xs">
-            <div className="flex justify-between py-1 border-b border-slate-100">
-              <span className="text-slate-600">Previous Unpaid Balance:</span>
-              <span className="font-bold text-slate-800">{formatCurrency(bill.previousBalance)}</span>
+          {/* Current month's charges and allocated payments only */}
+          <div className="rounded-xl border border-sky-200 bg-sky-50/60 p-4 space-y-2 text-xs">
+            <p className="text-xs font-bold uppercase tracking-wide text-sky-800">
+              Current Month Bill Summary — {bill.monthName}
+            </p>
+            <div className="flex justify-between py-1 border-b border-sky-100">
+              <span className="text-slate-600">Total Milk Supplied:</span>
+              <span className="font-bold text-slate-800">{formatKg(bill.totalQtyKg)}</span>
             </div>
             <div className="flex justify-between py-1 border-b border-slate-100">
               <span className="text-slate-600">Current Month Milk Charges ({formatKg(bill.totalQtyKg)}):</span>
               <span className="font-bold text-slate-800">{formatCurrency(bill.totalMilkCost)}</span>
             </div>
-            <div className="flex justify-between py-1 border-b border-slate-100">
-              <span className="text-slate-600">Payments Made this Month:</span>
+            <div className="flex justify-between py-1 border-b border-sky-100">
+              <span className="text-slate-600">Current Month Paid:</span>
               <span className="font-bold text-emerald-600">-{formatCurrency(bill.totalPayments)}</span>
             </div>
             <div className="flex justify-between pt-2 text-sm font-bold">
-              <span className="text-slate-900">Total Net Amount Payable:</span>
+              <span className="text-slate-900">Net Payable for {bill.monthName}:</span>
               <span className="text-rose-600 text-base">{formatCurrency(bill.netPayableAmount)}</span>
             </div>
+          </div>
+
+          <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-4 text-xs">
+            <p className="font-bold text-amber-900">
+              Previous Pending Balance (Not Included Above)
+            </p>
+            <p className="mt-1 font-semibold text-amber-900">
+              {formatCurrency(bill.previousBalance)}
+            </p>
           </div>
 
           {/* Itemized deliveries for the selected billing month */}
@@ -134,6 +147,7 @@ export function InvoiceModal({ open, onOpenChange, bill }: InvoiceModalProps) {
                     <th className="p-2">Date</th>
                     <th className="p-2">Status</th>
                     <th className="p-2">Quantity</th>
+                    <th className="p-2">Rate / KG</th>
                     <th className="p-2 text-right">Amount</th>
                   </tr>
                 </thead>
@@ -150,6 +164,9 @@ export function InvoiceModal({ open, onOpenChange, bill }: InvoiceModalProps) {
                       </td>
                       <td className="p-2 font-semibold">
                         {d.is_nagha ? "0.00 KG" : formatKg(d.qty_kg)}
+                      </td>
+                      <td className="p-2">
+                        Rs. {getDailySaleRate(d, bill.customer.fixed_rate_per_kg)}
                       </td>
                       <td className="p-2 text-right font-bold text-slate-800">
                         {formatCurrency(d.total_amount)}

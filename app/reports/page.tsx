@@ -25,6 +25,7 @@ import {
   MonthlyBillSummary,
 } from "@/types/database";
 import { DataStore } from "@/lib/store";
+import { getDailySaleRate } from "@/lib/dailySaleRate";
 import {
   formatCurrency,
   formatKg,
@@ -282,25 +283,25 @@ function ReportsContent() {
 
                   <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
                     <span className="text-xs font-semibold text-slate-500 block">
-                      3. Previous Balance
+                      3. Previous Pending Balance
                     </span>
                     <p className="text-xl sm:text-2xl font-bold text-slate-700 mt-1">
                       {formatCurrency(billSummary.previousBalance)}
                     </p>
                     <span className="text-[11px] text-slate-400 mt-0.5 block">
-                      Brought forward
+                      Not included in current month net
                     </span>
                   </div>
 
                   <div className="rounded-xl border border-rose-200 bg-rose-50/80 p-4 shadow-sm">
                     <span className="text-xs font-bold text-rose-700 uppercase tracking-wider block">
-                      4. Total Net Due
+                      4. Current Month Net Payable
                     </span>
                     <p className="text-xl sm:text-2xl font-black text-rose-700 mt-1">
                       {formatCurrency(billSummary.netPayableAmount)}
                     </p>
                     <span className="text-[11px] text-rose-600 mt-0.5 block">
-                      Less payments ({formatCurrency(billSummary.totalPayments)})
+                      Current month charges less allocated payments
                     </span>
                   </div>
                 </div>
@@ -355,7 +356,7 @@ function ReportsContent() {
                               {d.is_nagha ? "0.00 KG" : formatKg(d.qty_kg)}
                             </td>
                             <td className="p-3 text-slate-600">
-                              Rs. {d.custom_rate || billSummary.customer.fixed_rate_per_kg}
+                              Rs. {getDailySaleRate(d, billSummary.customer.fixed_rate_per_kg)}
                             </td>
                             <td className="p-3 text-right font-bold text-slate-900">
                               {formatCurrency(d.total_amount)}

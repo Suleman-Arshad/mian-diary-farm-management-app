@@ -17,12 +17,19 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { UserPlus, UserCheck, AlertCircle } from "lucide-react";
+import { format } from "date-fns";
+import { getTodayDateString, formatCurrency } from "@/lib/utils";
+
+export type CustomerRateUpdateMode = "entire-month" | "from-today";
 
 interface CustomerFormDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   customerToEdit?: Customer | null;
-  onSave: (values: CustomerFormValues) => Promise<void>;
+  onSave: (
+    values: CustomerFormValues,
+    rateUpdateMode?: CustomerRateUpdateMode
+  ) => Promise<void>;
 }
 
 export function CustomerFormDialog({
@@ -34,11 +41,15 @@ export function CustomerFormDialog({
   const isEditing = Boolean(customerToEdit);
   const [submitting, setSubmitting] = React.useState(false);
   const [serverError, setServerError] = React.useState<string | null>(null);
+  const [rateConfirmationOpen, setRateConfirmationOpen] = React.useState(false);
+  const [pendingValues, setPendingValues] =
+    React.useState<CustomerFormValues | null>(null);
 
   const {
     register,
     handleSubmit,
     reset,
+    watch,
     formState: { errors },
   } = useForm<CustomerFormValues>({
     resolver: zodResolver(customerSchema),
@@ -51,6 +62,9 @@ export function CustomerFormDialog({
       is_active: true,
     },
   });
+  const rateChanged =
+    isEditing &&
+    Number(watch("fixed_rate_per_kg")) !== Number(customerToEdit?.fixed_rate_per_kg);
 
   React.useEffect(() => {
     if (customerToEdit) {
@@ -73,9 +87,14 @@ export function CustomerFormDialog({
       });
     }
     setServerError(null);
+    setRateConfirmationOpen(false);
+    setPendingValues(null);
   }, [customerToEdit, reset, open]);
 
-  const onSubmit = async (values: CustomerFormValues) => {
+  const saveCustomer = async (
+    values: CustomerFormValues,
+    rateUpdateMode?: CustomerRateUpdateMode
+  ) => {
     try {
       setSubmitting(true);
       setServerError(null);
@@ -83,7 +102,9 @@ export function CustomerFormDialog({
         ...values,
         fixed_rate_per_kg: parseFloat(String(values.fixed_rate_per_kg)),
         previous_balance: parseFloat(String(values.previous_balance)) || 0,
-      });
+      }, rateUpdateMode);
+      setRateConfirmationOpen(false);
+      setPendingValues(null);
       onOpenChange(false);
     } catch (err: any) {
       if (err) console.error("Supabase Error:", err);
@@ -93,9 +114,86 @@ export function CustomerFormDialog({
     }
   };
 
+  const onSubmit = async (values: CustomerFormValues) => {
+    setServerError(null);
+    if (
+      isEditing &&
+      Number(values.fixed_rate_per_kg) !== Number(customerToEdit?.fixed_rate_per_kg)
+    ) {
+      setPendingValues(values);
+      setRateConfirmationOpen(true);
+      return;
+    }
+    await saveCustomer(values);
+  };
+
+  const today = getTodayDateString();
+  const currentMonthLabel = format(new Date(`${today}T00:00:00`), "MMMM yyyy");
+  const confirmRateUpdate = (mode: CustomerRateUpdateMode) => {
+    if (pendingValues) void saveCustomer(pendingValues, mode);
+  };
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[500px]">
+      <DialogContent
+        className={rateConfirmationOpen ? "sm:max-w-[640px]" : "sm:max-w-[500px]"}
+      >
+        {rateConfirmationOpen ? (
+          <>
+            <DialogHeader>
+              <DialogTitle>Confirm Customer Rate Update</DialogTitle>
+              <DialogDescription>
+                Do you want to update all previous delivery entries of the current month ({currentMonthLabel}) to the new rate of{" "}
+                <span className="font-semibold text-slate-700">
+                  {formatCurrency(Number(pendingValues?.fixed_rate_per_kg))}/KG
+                </span>{" "}
+                as well?
+              </DialogDescription>
+            </DialogHeader>
+
+            {serverError && (
+              <div className="my-3 flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">
+                <AlertCircle className="h-4 w-4 shrink-0" />
+                <span>{serverError}</span>
+              </div>
+            )}
+
+            <p className="pt-3 text-xs text-slate-500">
+              Closed months before {currentMonthLabel} will not be changed.
+            </p>
+
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setRateConfirmationOpen(false);
+                  setPendingValues(null);
+                }}
+                disabled={submitting}
+              >
+                Back
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => confirmRateUpdate("from-today")}
+                disabled={submitting}
+              >
+                {submitting ? "Updating..." : "No, Only From Today Onwards"}
+              </Button>
+              <Button
+                type="button"
+                variant="dairy"
+                onClick={() => confirmRateUpdate("entire-month")}
+                disabled={submitting}
+              >
+                {submitting ? "Updating..." : "Yes, Update Entire Month"}
+              </Button>
+            </DialogFooter>
+          </>
+        ) : (
+          <>
         <DialogHeader>
           <div className="flex items-center gap-2 text-sky-600 mb-1">
             {isEditing ? <UserCheck className="h-5 w-5" /> : <UserPlus className="h-5 w-5" />}
@@ -224,10 +322,18 @@ export function CustomerFormDialog({
               Cancel
             </Button>
             <Button type="submit" variant="dairy" disabled={submitting}>
-              {submitting ? "Saving..." : isEditing ? "Update Customer" : "Add Customer"}
+              {submitting
+                ? "Saving..."
+                : rateChanged
+                  ? "Update Rate & Recalculate Deliveries"
+                  : isEditing
+                    ? "Update Customer"
+                    : "Add Customer"}
             </Button>
           </DialogFooter>
         </form>
+          </>
+        )}
       </DialogContent>
     </Dialog>
   );

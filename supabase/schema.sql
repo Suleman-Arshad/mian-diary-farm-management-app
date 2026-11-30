@@ -24,11 +24,24 @@ CREATE TABLE IF NOT EXISTS daily_sales (
     entry_date DATE NOT NULL,
     qty_kg NUMERIC(8, 2) NOT NULL DEFAULT 0.00,
     is_nagha BOOLEAN NOT NULL DEFAULT false,
+    rate_per_kg NUMERIC(10, 2) NOT NULL,
     custom_rate NUMERIC(10, 2),
     total_amount NUMERIC(10, 2) NOT NULL DEFAULT 0.00,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT unique_customer_entry_date UNIQUE (customer_id, entry_date)
 );
+
+-- Preserve the rate used by each delivery, backfilling existing rows from their
+-- explicit override or the amount/quantity recorded at the time.
+ALTER TABLE daily_sales ADD COLUMN IF NOT EXISTS rate_per_kg NUMERIC(10, 2);
+UPDATE daily_sales
+SET rate_per_kg = COALESCE(
+    custom_rate,
+    ROUND(total_amount / NULLIF(qty_kg, 0), 2),
+    (SELECT fixed_rate_per_kg FROM customers WHERE customers.id = daily_sales.customer_id)
+)
+WHERE rate_per_kg IS NULL;
+ALTER TABLE daily_sales ALTER COLUMN rate_per_kg SET NOT NULL;
 
 -- 3. CUSTOMER PAYMENTS TABLE
 CREATE TABLE IF NOT EXISTS customer_payments (

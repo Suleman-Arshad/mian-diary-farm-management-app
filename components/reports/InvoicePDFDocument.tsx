@@ -9,6 +9,7 @@ import {
 } from "@react-pdf/renderer";
 import { MonthlyBillSummary } from "@/types/database";
 import { getMonthlyBillFileName } from "@/lib/utils";
+import { getDailySaleRate } from "@/lib/dailySaleRate";
 
 // Create PDF Styles
 const styles = StyleSheet.create({
@@ -129,16 +130,25 @@ const styles = StyleSheet.create({
   colRate: { width: "15%", textAlign: "right" },
   colTotal: { width: "15%", textAlign: "right" },
   summaryContainer: {
-    flexDirection: "row",
+    flexDirection: "column",
     justifyContent: "flex-end",
     marginTop: 15,
   },
   summaryBox: {
-    width: "50%",
+    width: "100%",
     padding: 10,
-    backgroundColor: "#f8fafc",
+    backgroundColor: "#f0f9ff",
     borderWidth: 1,
-    borderColor: "#e2e8f0",
+    borderColor: "#bae6fd",
+    borderRadius: 4,
+  },
+  arrearsBox: {
+    width: "100%",
+    padding: 10,
+    marginTop: 8,
+    backgroundColor: "#fffbeb",
+    borderWidth: 1,
+    borderColor: "#fde68a",
     borderRadius: 4,
   },
   summaryRow: {
@@ -149,6 +159,17 @@ const styles = StyleSheet.create({
   summaryLabel: {
     fontSize: 8,
     color: "#475569",
+  },
+  summaryHeading: {
+    fontSize: 9,
+    fontWeight: "bold",
+    color: "#075985",
+    marginBottom: 4,
+  },
+  arrearsLabel: {
+    fontSize: 8,
+    fontWeight: "bold",
+    color: "#854d0e",
   },
   summaryVal: {
     fontSize: 8,
@@ -197,7 +218,7 @@ export function InvoicePDFDocument({ bill }: { bill: MonthlyBillSummary }) {
     totalMilkCost,
     payments,
     totalPayments,
-    netPayableAmount,
+    currentMonthBalance,
   } = bill;
 
   return (
@@ -280,7 +301,7 @@ export function InvoicePDFDocument({ bill }: { bill: MonthlyBillSummary }) {
                     {d.is_nagha ? "0.00" : Number(d.qty_kg).toFixed(2)}
                   </Text>
                   <Text style={styles.colRate}>
-                    Rs. {d.custom_rate || customer.fixed_rate_per_kg}
+                    Rs. {getDailySaleRate(d, customer.fixed_rate_per_kg)}
                   </Text>
                   <Text style={styles.colTotal}>
                     Rs. {Number(d.total_amount).toFixed(0)}
@@ -291,9 +312,12 @@ export function InvoicePDFDocument({ bill }: { bill: MonthlyBillSummary }) {
           </View>
         </View>
 
-        {/* Financial Summary Calculation */}
+        {/* Current month bill; prior arrears are shown separately below. */}
         <View style={styles.summaryContainer}>
           <View style={styles.summaryBox}>
+            <Text style={styles.summaryHeading}>
+              Current Month Bill Summary — {monthName}
+            </Text>
             <View style={styles.summaryRow}>
               <Text style={styles.summaryLabel}>Total Milk Supplied:</Text>
               <Text style={styles.summaryVal}>{totalQtyKg.toFixed(2)} KG</Text>
@@ -305,23 +329,25 @@ export function InvoicePDFDocument({ bill }: { bill: MonthlyBillSummary }) {
               </Text>
             </View>
             <View style={styles.summaryRow}>
-              <Text style={styles.summaryLabel}>Previous Unpaid Balance:</Text>
-              <Text style={styles.summaryVal}>
-                Rs. {previousBalance.toLocaleString()}
-              </Text>
-            </View>
-            <View style={styles.summaryRow}>
-              <Text style={styles.summaryLabel}>Less Payments Received:</Text>
+              <Text style={styles.summaryLabel}>Current Month Paid:</Text>
               <Text style={[styles.summaryVal, { color: "#15803d" }]}>
                 - Rs. {totalPayments.toLocaleString()}
               </Text>
             </View>
             <View style={styles.totalRow}>
-              <Text style={styles.totalLabel}>NET TOTAL PAYABLE:</Text>
+              <Text style={styles.totalLabel}>NET PAYABLE FOR {monthName.toUpperCase()}:</Text>
               <Text style={styles.totalVal}>
-                Rs. {netPayableAmount.toLocaleString()}
+                Rs. {currentMonthBalance.toLocaleString()}
               </Text>
             </View>
+          </View>
+          <View style={styles.arrearsBox}>
+            <Text style={styles.arrearsLabel}>
+              Previous Pending Balance (Not Included Above)
+            </Text>
+            <Text style={[styles.summaryVal, { marginTop: 3, color: "#854d0e" }]}>
+              Rs. {previousBalance.toLocaleString()}
+            </Text>
           </View>
         </View>
 

@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { Customer, DailySale } from "@/types/database";
 import { DataStore } from "@/lib/store";
+import { getDailySaleRate } from "@/lib/dailySaleRate";
 import {
   formatCurrency,
   formatKg,
@@ -84,15 +85,16 @@ export default function DailyMilkEntryPage() {
       const initialRows: EntryRowState[] = activeCustomers.map((cust) => {
         const existing = salesMap.get(cust.id);
         if (existing) {
+          const entryRate = getDailySaleRate(existing, cust.fixed_rate_per_kg);
           return {
             customer_id: cust.id,
             customer_name: cust.name,
             phone: cust.phone || null,
-            fixed_rate: cust.fixed_rate_per_kg,
+            fixed_rate: entryRate,
             qty_kg: existing.is_nagha ? 0 : existing.qty_kg,
             is_nagha: existing.is_nagha,
-            use_custom_rate: Boolean(existing.custom_rate && existing.custom_rate !== cust.fixed_rate_per_kg),
-            custom_rate: existing.custom_rate ?? cust.fixed_rate_per_kg,
+            use_custom_rate: existing.custom_rate != null,
+            custom_rate: existing.custom_rate ?? entryRate,
             total_amount: existing.total_amount,
             isExisting: true,
           };
@@ -136,9 +138,10 @@ export default function DailyMilkEntryPage() {
   ): number => {
     if (isNagha) return 0;
     const numericQty = parseFloat(String(qty)) || 0;
-    const rate = useCustomRate
+    const enteredRate = useCustomRate
       ? parseFloat(String(customRate)) || fixedRate
       : fixedRate;
+    const rate = Math.round(enteredRate * 100) / 100;
     return Math.round(numericQty * rate * 100) / 100;
   };
 
@@ -245,9 +248,12 @@ export default function DailyMilkEntryPage() {
         }
 
         const qty = row.is_nagha ? 0 : parseFloat(String(row.qty_kg)) || 0;
-        const customRate = row.use_custom_rate
+        const enteredRate = row.use_custom_rate
           ? parseFloat(String(row.custom_rate)) || row.fixed_rate
           : null;
+        const customRate = enteredRate === null
+          ? null
+          : Math.round(enteredRate * 100) / 100;
         const totalAmount = parseFloat(String(row.total_amount)) || 0;
 
         return {
@@ -256,6 +262,7 @@ export default function DailyMilkEntryPage() {
           qty_kg: qty,
           is_nagha: Boolean(row.is_nagha),
           custom_rate: customRate,
+          rate_per_kg: customRate ?? Math.round(row.fixed_rate * 100) / 100,
           total_amount: totalAmount,
         };
       });

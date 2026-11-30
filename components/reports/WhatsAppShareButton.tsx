@@ -31,7 +31,7 @@ export function WhatsAppShareButton({ bill, className }: WhatsAppShareButtonProp
       }
 
       // 2. Draft Summary Text
-      const messageText = `*MIAN DAIRY FARM - MONTHLY BILL* 🥛\nCustomer: ${bill.customer.name}\nBilling Month: ${bill.monthName}\nNet Payable: ${formatCurrency(bill.netPayableAmount)}\n\nPlease find your itemized PDF bill attached below. Thank you!`;
+      const messageText = `*MIAN DAIRY FARM - MONTHLY BILL* 🥛\nCustomer: ${bill.customer.name}\nBilling Month: ${bill.monthName}\nCurrent Month Net Payable: ${formatCurrency(bill.netPayableAmount)}\nPrevious Pending Balance (not included above): ${formatCurrency(bill.previousBalance)}\n\nPlease find your itemized PDF bill attached below. Thank you!`;
 
       // 3. Generate PDF Blob in Memory (No Local Download)
       const pdfBlob = await pdf(<InvoicePDFDocument bill={bill} />).toBlob();

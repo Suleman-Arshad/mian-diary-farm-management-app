@@ -150,6 +150,12 @@ export function QuickManualBillModal({
             bill.totalQtyKg;
           const combinedAmount =
             Number(existingSale?.total_amount ?? 0) + bill.totalAmount;
+          const combinedRate =
+            combinedQty > 0
+              ? Math.round((combinedAmount / combinedQty) * 100) / 100
+              : bill.ratePerKg;
+          const dailyAmount =
+            Math.round(combinedQty * combinedRate * 100) / 100;
 
           await DataStore.saveBatchDailySales([
             {
@@ -157,11 +163,9 @@ export function QuickManualBillModal({
               entry_date: billDate,
               qty_kg: combinedQty,
               is_nagha: false,
-              custom_rate:
-                combinedQty > 0
-                  ? Math.round((combinedAmount / combinedQty) * 100) / 100
-                  : bill.ratePerKg,
-              total_amount: combinedAmount,
+              rate_per_kg: combinedRate,
+              custom_rate: combinedRate,
+              total_amount: dailyAmount,
             },
           ]);
         }
