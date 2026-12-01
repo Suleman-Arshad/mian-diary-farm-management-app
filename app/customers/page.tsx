@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 import { Customer } from "@/types/database";
 import { DataStore } from "@/lib/store";
-import { formatCurrency, getTodayDateString } from "@/lib/utils";
+import { formatCurrency, getCurrentMonthString } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -38,6 +38,7 @@ import { PaymentDialog } from "@/components/customers/PaymentDialog";
 import { CustomerFormValues, PaymentFormValues } from "@/lib/validations";
 
 export default function CustomersPage() {
+  const [activeBillingMonth] = React.useState(getCurrentMonthString);
   const [customers, setCustomers] = React.useState<Customer[]>([]);
   const [customerBalances, setCustomerBalances] = React.useState<Map<string, number>>(
     new Map()
@@ -90,7 +91,8 @@ export default function CustomersPage() {
   // Handle Add/Edit Customer Save
   const handleSaveCustomer = async (
     values: CustomerFormValues,
-    rateUpdateMode?: CustomerRateUpdateMode
+    rateUpdateMode?: CustomerRateUpdateMode,
+    rateUpdateMonth?: string
   ) => {
     try {
       const rateChanged =
@@ -111,23 +113,24 @@ export default function CustomersPage() {
         if (!rateUpdateMode) {
           throw new Error("Choose how to apply the updated rate before saving.");
         }
-        const today = getTodayDateString();
-        const effectiveFromDate =
-          rateUpdateMode === "entire-month"
-            ? `${today.slice(0, 7)}-01`
-            : today;
-        updatedDeliveryCount = await DataStore.applyCustomerRateFromDate(
-          customerToEdit.id,
-          Number(values.fixed_rate_per_kg),
-          effectiveFromDate,
-          rateUpdateMode === "entire-month" ? today : undefined
-        );
+        if (rateUpdateMode === "entire-month") {
+          if (!rateUpdateMonth) {
+            throw new Error("Choose a billing month to recalculate.");
+          }
+          updatedDeliveryCount = await DataStore.applyCustomerRateForMonth(
+            customerToEdit.id,
+            Number(values.fixed_rate_per_kg),
+            rateUpdateMonth
+          );
+        }
       }
       await loadData();
       showToast(
         customerToEdit
           ? rateChanged
-            ? `Customer rate updated; ${updatedDeliveryCount} delivery entr${updatedDeliveryCount === 1 ? "y was" : "ies were"} recalculated ${rateUpdateMode === "entire-month" ? `for ${new Date().toLocaleDateString("en-PK", { month: "long", year: "numeric" })}` : "from today onward"}.`
+            ? rateUpdateMode === "entire-month"
+              ? `Customer rate updated; ${updatedDeliveryCount} delivery entr${updatedDeliveryCount === 1 ? "y was" : "ies were"} recalculated for ${new Date(`${rateUpdateMonth}-01T00:00:00`).toLocaleDateString("en-PK", { month: "long", year: "numeric" })} (${rateUpdateMonth}).`
+              : "Customer rate updated; existing entries were left unchanged. New/future entries will use the new rate."
             : "Customer details updated successfully!"
           : "New customer registered successfully!"
       );
@@ -580,6 +583,7 @@ export default function CustomersPage() {
         open={customerModalOpen}
         onOpenChange={setCustomerModalOpen}
         customerToEdit={customerToEdit}
+        billingMonth={activeBillingMonth}
         onSave={handleSaveCustomer}
       />
 

@@ -60,6 +60,7 @@ function ReportsContent() {
   const [selectedCustomerId, setSelectedCustomerId] = React.useState<string>("");
   const [selectedMonth, setSelectedMonth] = React.useState<string>(getCurrentMonthString());
   const [billSummary, setBillSummary] = React.useState<MonthlyBillSummary | null>(null);
+  const [billRefreshVersion, setBillRefreshVersion] = React.useState(0);
 
   // Modals
   const [invoiceModalOpen, setInvoiceModalOpen] = React.useState(false);
@@ -70,7 +71,7 @@ function ReportsContent() {
 
   const [loading, setLoading] = React.useState(true);
 
-  const loadData = React.useCallback(async () => {
+  const loadData = React.useCallback(async (preserveSelection = false) => {
     try {
       setLoading(true);
       const [custList, salesList, purList, expList] = await Promise.all([
@@ -85,7 +86,7 @@ function ReportsContent() {
       setExpenses(expList);
 
       const targetId = queryCustId || custList[0]?.id || "";
-      setSelectedCustomerId(targetId);
+      if (!preserveSelection) setSelectedCustomerId(targetId);
     } catch (err) {
       console.error(err);
     } finally {
@@ -95,19 +96,32 @@ function ReportsContent() {
 
   React.useEffect(() => {
     loadData();
-    const handleUpdate = () => loadData();
+    const handleUpdate = () => {
+      void loadData(true);
+      setBillRefreshVersion((version) => version + 1);
+    };
     window.addEventListener("milk-store-updated", handleUpdate);
     return () => window.removeEventListener("milk-store-updated", handleUpdate);
   }, [loadData]);
 
-  // Recalculate bill whenever customer or month changes
+  // Recalculate the selected bill whenever its inputs or store data change.
   React.useEffect(() => {
-    if (selectedCustomerId && selectedMonth) {
-      DataStore.getMonthlyBill(selectedCustomerId, selectedMonth).then((res) => {
-        setBillSummary(res);
-      });
+    if (!selectedCustomerId || !selectedMonth) {
+      setBillSummary(null);
+      return;
     }
-  }, [selectedCustomerId, selectedMonth]);
+    let active = true;
+    DataStore.getMonthlyBill(selectedCustomerId, selectedMonth)
+      .then((res) => {
+        if (active) setBillSummary(res);
+      })
+      .catch((error) => {
+        console.error("Failed to refresh monthly bill:", error);
+      });
+    return () => {
+      active = false;
+    };
+  }, [selectedCustomerId, selectedMonth, billRefreshVersion]);
 
   const handleSavePayment = async (values: PaymentFormValues) => {
     await DataStore.saveCustomerPayment({
@@ -117,7 +131,7 @@ function ReportsContent() {
       payment_mode: values.payment_mode,
       notes: values.notes,
     });
-    await loadData();
+    await loadData(true);
   };
 
   const handlePrintMonthlyBill = async () => {

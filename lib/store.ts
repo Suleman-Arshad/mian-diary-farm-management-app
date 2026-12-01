@@ -20,7 +20,10 @@ import {
 import { supabase, isSupabaseConfigured } from "./supabaseClient";
 import { format, parseISO, startOfMonth } from "date-fns";
 import { getDailySaleRate } from "./dailySaleRate";
-import { calculateMonthlyBillBalances } from "./monthlyBillMath";
+import {
+  calculateMonthlyBillBalances,
+  getBillingMonthDateRange,
+} from "./monthlyBillMath";
 
 const STORAGE_KEYS = {
   CUSTOMERS: "milk_dairy_customers",
@@ -305,6 +308,7 @@ export const DataStore = {
       customers.push(updatedCustomer);
     }
     setLocal(STORAGE_KEYS.CUSTOMERS, customers);
+    notifyStoreUpdated();
     return updatedCustomer;
   },
 
@@ -524,40 +528,32 @@ export const DataStore = {
       }
     }
     setLocal(STORAGE_KEYS.DAILY_SALES, allSales);
+    notifyStoreUpdated();
     return true;
   },
 
-  async applyCustomerRateFromDate(
+  async applyCustomerRateForMonth(
     customerId: string,
     ratePerKg: number,
-    effectiveFromDate: string,
-    throughDate?: string
+    billingMonth: string
   ): Promise<number> {
     if (!Number.isFinite(ratePerKg) || ratePerKg < 0) {
       throw new Error("Rate per KG must be a valid non-negative number.");
     }
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(effectiveFromDate)) {
-      throw new Error("Effective date must use the YYYY-MM-DD format.");
-    }
-    if (
-      throughDate &&
-      (!/^\d{4}-\d{2}-\d{2}$/.test(throughDate) ||
-        throughDate < effectiveFromDate)
-    ) {
-      throw new Error("Rate update end date must be on or after its start date.");
-    }
+    const { startDate: monthStart, endDate: monthEnd } =
+      getBillingMonthDateRange(billingMonth);
 
     let deliveries: DailySale[];
     if (isSupabaseConfigured) {
       deliveries = [];
       let offset = 0;
       while (true) {
-        let query = supabase
+        const query = supabase
           .from("daily_sales")
           .select("*")
           .eq("customer_id", customerId)
-          .gte("entry_date", effectiveFromDate);
-        if (throughDate) query = query.lte("entry_date", throughDate);
+          .gte("entry_date", monthStart)
+          .lte("entry_date", monthEnd);
         const { data, error } = await query
           .order("entry_date", { ascending: true })
           .range(offset, offset + SUPABASE_PAGE_SIZE - 1);
@@ -576,8 +572,8 @@ export const DataStore = {
       ).filter(
         (sale) =>
           sale.customer_id === customerId &&
-          sale.entry_date >= effectiveFromDate &&
-          (!throughDate || sale.entry_date <= throughDate)
+          sale.entry_date >= monthStart &&
+          sale.entry_date <= monthEnd
       );
     }
 

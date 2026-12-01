@@ -11,7 +11,22 @@ const compiled = ts.transpileModule(source, {
 }).outputText;
 const loadedModule = { exports: {} };
 new Function("module", "exports", compiled)(loadedModule, loadedModule.exports);
-const { calculateMonthlyBillBalances } = loadedModule.exports;
+const { calculateMonthlyBillBalances, getBillingMonthDateRange } = loadedModule.exports;
+
+test("billing month range includes only dates within the selected month", () => {
+  assert.deepEqual(getBillingMonthDateRange("2024-02"), {
+    startDate: "2024-02-01",
+    endDate: "2024-02-29",
+  });
+  assert.deepEqual(getBillingMonthDateRange("2026-12"), {
+    startDate: "2026-12-01",
+    endDate: "2026-12-31",
+  });
+});
+
+test("billing month range rejects invalid months", () => {
+  assert.throws(() => getBillingMonthDateRange("2026-13"), /YYYY-MM/);
+});
 
 test("monthly net payable includes only the selected month's charges and allocated payments", () => {
   assert.deepEqual(calculateMonthlyBillBalances(8000, 2500), {

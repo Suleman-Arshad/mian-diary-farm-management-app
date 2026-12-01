@@ -18,17 +18,19 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { UserPlus, UserCheck, AlertCircle } from "lucide-react";
 import { format } from "date-fns";
-import { getTodayDateString, formatCurrency } from "@/lib/utils";
+import { formatCurrency } from "@/lib/utils";
 
-export type CustomerRateUpdateMode = "entire-month" | "from-today";
+export type CustomerRateUpdateMode = "entire-month" | "future-only";
 
 interface CustomerFormDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   customerToEdit?: Customer | null;
+  billingMonth: string;
   onSave: (
     values: CustomerFormValues,
-    rateUpdateMode?: CustomerRateUpdateMode
+    rateUpdateMode?: CustomerRateUpdateMode,
+    rateUpdateMonth?: string
   ) => Promise<void>;
 }
 
@@ -36,6 +38,7 @@ export function CustomerFormDialog({
   open,
   onOpenChange,
   customerToEdit,
+  billingMonth,
   onSave,
 }: CustomerFormDialogProps) {
   const isEditing = Boolean(customerToEdit);
@@ -44,6 +47,10 @@ export function CustomerFormDialog({
   const [rateConfirmationOpen, setRateConfirmationOpen] = React.useState(false);
   const [pendingValues, setPendingValues] =
     React.useState<CustomerFormValues | null>(null);
+  const [pendingBillingMonth, setPendingBillingMonth] =
+    React.useState(billingMonth);
+  const [pendingRateUpdateMode, setPendingRateUpdateMode] =
+    React.useState<CustomerRateUpdateMode>("entire-month");
 
   const {
     register,
@@ -89,11 +96,14 @@ export function CustomerFormDialog({
     setServerError(null);
     setRateConfirmationOpen(false);
     setPendingValues(null);
-  }, [customerToEdit, reset, open]);
+    setPendingBillingMonth(billingMonth);
+    setPendingRateUpdateMode("entire-month");
+  }, [billingMonth, customerToEdit, reset, open]);
 
   const saveCustomer = async (
     values: CustomerFormValues,
-    rateUpdateMode?: CustomerRateUpdateMode
+    rateUpdateMode?: CustomerRateUpdateMode,
+    rateUpdateMonth?: string
   ) => {
     try {
       setSubmitting(true);
@@ -102,7 +112,7 @@ export function CustomerFormDialog({
         ...values,
         fixed_rate_per_kg: parseFloat(String(values.fixed_rate_per_kg)),
         previous_balance: parseFloat(String(values.previous_balance)) || 0,
-      }, rateUpdateMode);
+      }, rateUpdateMode, rateUpdateMonth);
       setRateConfirmationOpen(false);
       setPendingValues(null);
       onOpenChange(false);
@@ -121,16 +131,27 @@ export function CustomerFormDialog({
       Number(values.fixed_rate_per_kg) !== Number(customerToEdit?.fixed_rate_per_kg)
     ) {
       setPendingValues(values);
+      setPendingBillingMonth(billingMonth);
+      setPendingRateUpdateMode("entire-month");
       setRateConfirmationOpen(true);
       return;
     }
     await saveCustomer(values);
   };
 
-  const today = getTodayDateString();
-  const currentMonthLabel = format(new Date(`${today}T00:00:00`), "MMMM yyyy");
-  const confirmRateUpdate = (mode: CustomerRateUpdateMode) => {
-    if (pendingValues) void saveCustomer(pendingValues, mode);
+  const pendingBillingMonthLabel = pendingBillingMonth
+    ? format(new Date(`${pendingBillingMonth}-01T00:00:00`), "MMMM yyyy")
+    : "";
+  const confirmRateUpdate = () => {
+    if (pendingValues) {
+      void saveCustomer(
+        pendingValues,
+        pendingRateUpdateMode,
+        pendingRateUpdateMode === "entire-month"
+          ? pendingBillingMonth
+          : undefined
+      );
+    }
   };
 
   return (
@@ -143,13 +164,93 @@ export function CustomerFormDialog({
             <DialogHeader>
               <DialogTitle>Confirm Customer Rate Update</DialogTitle>
               <DialogDescription>
-                Do you want to update all previous delivery entries of the current month ({currentMonthLabel}) to the new rate of{" "}
-                <span className="font-semibold text-slate-700">
-                  {formatCurrency(Number(pendingValues?.fixed_rate_per_kg))}/KG
-                </span>{" "}
-                as well?
+                {pendingRateUpdateMode === "entire-month" ? (
+                  <>
+                    Do you want to update all entries and the full bill for{" "}
+                    <span className="font-semibold">
+                      {pendingBillingMonth
+                        ? `${pendingBillingMonthLabel} (${pendingBillingMonth})`
+                        : "the selected month"}
+                    </span>{" "}
+                    to the new rate of{" "}
+                    <span className="font-semibold">
+                      {formatCurrency(
+                        Number(pendingValues?.fixed_rate_per_kg)
+                      )}
+                      /KG
+                    </span>
+                    ?
+                  </>
+                ) : (
+                  <>
+                    Use the new rate of{" "}
+                    <span className="font-semibold">
+                      {formatCurrency(
+                        Number(pendingValues?.fixed_rate_per_kg)
+                      )}
+                      /KG
+                    </span>{" "}
+                    for new/future entries only, without changing any existing month's bill?
+                  </>
+                )}
               </DialogDescription>
             </DialogHeader>
+
+            <div className="space-y-3 pt-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="rate-update-scope">Apply new rate to</Label>
+                <select
+                  id="rate-update-scope"
+                  value={pendingRateUpdateMode}
+                  onChange={(event) => {
+                    const selectedMode = event.target.value;
+                    if (
+                      selectedMode === "entire-month" ||
+                      selectedMode === "future-only"
+                    ) {
+                      setPendingRateUpdateMode(selectedMode);
+                    }
+                  }}
+                  className="flex h-10 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
+                >
+                  <option value="entire-month">Recalculate a selected billing month</option>
+                  <option value="future-only">None / Future Entries Only</option>
+                </select>
+              </div>
+
+              {pendingRateUpdateMode === "entire-month" ? (
+                <div className="space-y-1.5">
+                  <Label htmlFor="rate-update-month">Billing month</Label>
+                  <Input
+                    id="rate-update-month"
+                    type="month"
+                    value={pendingBillingMonth}
+                    onChange={(event) =>
+                      setPendingBillingMonth(event.target.value)
+                    }
+                    required
+                  />
+                  <p className="text-xs text-slate-600">
+                    Selected month:{" "}
+                    <span className="font-semibold">
+                      {pendingBillingMonth
+                        ? `${pendingBillingMonthLabel} (${pendingBillingMonth})`
+                        : "Choose a month"}
+                    </span>
+                    . All entries and the full bill will be updated to{" "}
+                    {formatCurrency(
+                      Number(pendingValues?.fixed_rate_per_kg)
+                    )}
+                    /KG. Other months will remain unchanged.
+                  </p>
+                </div>
+              ) : (
+                <p className="text-xs text-slate-600">
+                  No existing month's deliveries or bill will be changed. New/future entries will use{" "}
+                  {formatCurrency(Number(pendingValues?.fixed_rate_per_kg))}/KG.
+                </p>
+              )}
+            </div>
 
             {serverError && (
               <div className="my-3 flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">
@@ -157,10 +258,6 @@ export function CustomerFormDialog({
                 <span>{serverError}</span>
               </div>
             )}
-
-            <p className="pt-3 text-xs text-slate-500">
-              Closed months before {currentMonthLabel} will not be changed.
-            </p>
 
             <DialogFooter>
               <Button
@@ -176,19 +273,19 @@ export function CustomerFormDialog({
               </Button>
               <Button
                 type="button"
-                variant="outline"
-                onClick={() => confirmRateUpdate("from-today")}
-                disabled={submitting}
-              >
-                {submitting ? "Updating..." : "No, Only From Today Onwards"}
-              </Button>
-              <Button
-                type="button"
                 variant="dairy"
-                onClick={() => confirmRateUpdate("entire-month")}
-                disabled={submitting}
+                onClick={confirmRateUpdate}
+                disabled={
+                  submitting ||
+                  (pendingRateUpdateMode === "entire-month" &&
+                    !/^\d{4}-(0[1-9]|1[0-2])$/.test(pendingBillingMonth))
+                }
               >
-                {submitting ? "Updating..." : "Yes, Update Entire Month"}
+                {submitting
+                  ? "Updating..."
+                  : pendingRateUpdateMode === "entire-month"
+                    ? `Yes, Update ${pendingBillingMonth || "Selected Month"} Bill`
+                    : "No, Only New/Future Entries"}
               </Button>
             </DialogFooter>
           </>
